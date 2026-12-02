@@ -1,14 +1,15 @@
 package storage
 
 import (
-    "context"
-    "errors"
+	"context"
+	"encoding/json"
+	"errors"
 
-    "github.com/google/uuid"
-    "github.com/jackc/pgx/v5"
-    "github.com/jackc/pgx/v5/pgxpool"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-    "github.com/altf4ples/jobplatform/internal/domain"
+	"github.com/altf4ples/jobplatform/internal/domain"
 )
 
 type Jobs struct {
@@ -103,6 +104,28 @@ func scanJobs(rows pgx.Rows) ([]*domain.Job, error) {
         out = append(out, &j)
     }
     return out, rows.Err()
+}
+
+func (r *Jobs) CreateWithOutbox(ctx context.Context, j *domain.Job) error {
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO jobs (id, type, payload, status, max_attempts, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, j.ID, j.Type, j.Payload, j.Status, j.MaxAttempts, j.CreatedAt, j.UpdatedAt)
+		if err != nil {
+			return err
+		}
+		outboxPayload, err := json.Marshal(j)
+		if err != nil {
+			return err
+		}
+
+		_, err = tx.Exec(ctx, `
+			INSERT INTO outbox (id, aggregate_id, event_type, payload)
+			VALUES ($1, $2, $3, $4)
+		`, uuid.New(), j.ID, "job.created", outboxPayload)
+		return err
+	})
 }
 
 var _ = errors.New

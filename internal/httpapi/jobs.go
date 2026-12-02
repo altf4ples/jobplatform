@@ -38,7 +38,7 @@ func (h *JobsHandler) Create(w http.ResponseWriter, r *http.Request) {
     }
 
     job := domain.NewJob(req.Type, req.Payload, 3)
-    if err := h.jobs.Create(r.Context(), job); err != nil {
+    if err := h.jobs.CreateWithOutbox(r.Context(), job); err != nil {
         writeErr(w, http.StatusInternalServerError, "db error")
         return
     }
