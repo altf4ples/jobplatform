@@ -8,12 +8,24 @@
       ports: ["5432:5432"]
       volumes:
         - pgdata:/var/lib/postgresql/data
-        - ./migrations:/docker-entrypoint-initdb.d:ro
       healthcheck:
         test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
         interval: 5s
         timeout: 3s
         retries: 5   
+    migrate:
+      image: migrate/migrate
+      restart: "no"
+      depends_on:
+        postgres:
+          condition: service_healthy
+      volumes:
+        - ./migrations:/migrations
+      command: [
+        "-path", "/migrations",
+        "-database", "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable",
+        "up"
+      ]
     kafka:
       image: apache/kafka:4.3.1
       hostname: kafka
