@@ -1,1 +1,12 @@
 .env
+.env.*
+!.env.example
+/bin/
+/dist/
+/coverage.out
+/coverage.html
+*.test
+*.out
+.idea/
+.vscode/
+.DS_Store

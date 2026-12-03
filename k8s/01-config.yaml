@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jobplatform-config
+  namespace: jobplatform
+data:
+  KAFKA_BROKERS: "kafka:29092"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: jobplatform-secrets
+  namespace: jobplatform
+type: Opaque
+stringData:
+  DATABASE_URL: "postgres://jobs:REPLACE_ME@postgres:5432/jobplatform?sslmode=disable"
+  REDIS_URL: "redis://redis:6379/0"

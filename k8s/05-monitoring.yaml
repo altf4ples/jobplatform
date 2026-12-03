@@ -1,0 +1,177 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: jobplatform
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+    scrape_configs:
+      - job_name: jobplatform-pods
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [jobplatform]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: jobplatform-api|jobplatform-worker
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            action: keep
+            regex: http|metrics
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: job
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: jobplatform
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-pod-discovery
+  namespace: jobplatform
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-pod-discovery
+  namespace: jobplatform
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: jobplatform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-pod-discovery
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: jobplatform
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: prometheus }
+  template:
+    metadata:
+      labels: { app: prometheus }
+    spec:
+      serviceAccountName: prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.2.1
+          args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+          ports: [{ name: web, containerPort: 9090 }]
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus }
+      volumes:
+        - name: config
+          configMap: { name: prometheus-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: jobplatform
+spec:
+  selector: { app: prometheus }
+  ports: [{ name: web, port: 9090, targetPort: web }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-provisioning
+  namespace: jobplatform
+data:
+  datasource.yml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus:9090
+        isDefault: true
+  dashboards.yml: |
+    apiVersion: 1
+    providers:
+      - name: Job Platform
+        orgId: 1
+        folder: Job Platform
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards
+  jobplatform.json: |
+    {
+      "uid": "jobplatform-k8s",
+      "title": "Job Platform",
+      "schemaVersion": 39,
+      "version": 1,
+      "panels": [
+        {"id":1,"type":"stat","title":"HTTP requests","gridPos":{"h":5,"w":6,"x":0,"y":0},"targets":[{"expr":"jobplatform_http_requests_total","refId":"A"}]},
+        {"id":2,"type":"stat","title":"Jobs accepted","gridPos":{"h":5,"w":6,"x":6,"y":0},"targets":[{"expr":"jobplatform_jobs_created_total","refId":"A"}]},
+        {"id":3,"type":"stat","title":"Succeeded","gridPos":{"h":5,"w":6,"x":12,"y":0},"targets":[{"expr":"jobplatform_jobs_processed_total{result=\"success\"}","refId":"A"}]},
+        {"id":4,"type":"stat","title":"Retries","gridPos":{"h":5,"w":6,"x":18,"y":0},"targets":[{"expr":"jobplatform_jobs_processed_total{result=\"retry\"}","refId":"A"}]},
+        {"id":5,"type":"stat","title":"DLQ","gridPos":{"h":5,"w":6,"x":0,"y":5},"targets":[{"expr":"jobplatform_jobs_processed_total{result=\"dead\"}","refId":"A"}]}
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: jobplatform
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: grafana }
+  template:
+    metadata:
+      labels: { app: grafana }
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.5.2
+          ports: [{ name: web, containerPort: 3000 }]
+          volumeMounts:
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasource.yml, subPath: datasource.yml }
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml, subPath: dashboards.yml }
+            - { name: provisioning, mountPath: /var/lib/grafana/dashboards/jobplatform.json, subPath: jobplatform.json }
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              value: admin
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: grafana-secret, key: password }
+      volumes:
+        - name: provisioning
+          configMap: { name: grafana-provisioning }
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-secret
+  namespace: jobplatform
+type: Opaque
+stringData:
+  password: "REPLACE_ME"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: jobplatform
+spec:
+  selector: { app: grafana }
+  ports: [{ name: web, port: 3000, targetPort: web }]

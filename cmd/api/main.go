@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/altf4ples/jobplatform/internal/httpapi"
+	"github.com/altf4ples/jobplatform/internal/observability"
 	"github.com/altf4ples/jobplatform/internal/outbox"
 	"github.com/altf4ples/jobplatform/internal/queue"
 	"github.com/altf4ples/jobplatform/internal/storage"
@@ -23,7 +24,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// --- PostgreSQL ---
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		log.Error("DATABASE_URL is not set")
@@ -57,27 +57,47 @@ func main() {
 	}()
 
 	relay := outbox.NewRelay(db, producer, log)
-	go relay.Run(ctx)
+	relayDone := make(chan struct{})
+	go func() { defer close(relayDone); relay.Run(ctx) }()
 
-	h := httpapi.NewJobsHandler(storage.NewJobs(db))
+	metrics := &observability.Metrics{}
+	h := httpapi.NewJobsHandler(storage.NewJobs(db), metrics)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /jobs", h.Create)
 	mux.HandleFunc("GET /jobs/{id}", h.Get)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		readyCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := db.Ping(readyCtx); err != nil {
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	})
+	mux.Handle("GET /metrics", metrics.Handler())
 
-	srv := &http.Server{Addr: ":8080", Handler: mux}
+	srv := &http.Server{Addr: ":8080", Handler: metrics.Middleware(mux), ReadHeaderTimeout: 5 * time.Second}
 
+	serverErr := make(chan error, 1)
 	go func() {
 		log.Info("api listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Error("listen", "err", err)
+			serverErr <- err
+			return
 		}
+		serverErr <- nil
 	}()
 
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case err := <-serverErr:
+		if err != nil {
+			log.Error("http server stopped", "err", err)
+		}
+		stop()
+	}
 	log.Info("shutting down api")
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
@@ -85,5 +105,6 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Error("http shutdown", "err", err)
 	}
+	<-relayDone
 	log.Info("api stopped")
 }

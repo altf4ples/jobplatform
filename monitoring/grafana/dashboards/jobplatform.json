@@ -1,0 +1,16 @@
+{
+  "uid": "jobplatform-overview",
+  "title": "Job Platform Overview",
+  "tags": ["jobplatform"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {"id": 1, "type": "stat", "title": "HTTP requests", "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0}, "targets": [{"expr": "jobplatform_http_requests_total", "refId": "A"}]},
+    {"id": 2, "type": "stat", "title": "Jobs accepted", "gridPos": {"h": 5, "w": 6, "x": 6, "y": 0}, "targets": [{"expr": "jobplatform_jobs_created_total", "refId": "A"}]},
+    {"id": 3, "type": "stat", "title": "Jobs succeeded", "gridPos": {"h": 5, "w": 6, "x": 12, "y": 0}, "targets": [{"expr": "jobplatform_jobs_processed_total{result=\"success\"}", "refId": "A"}]},
+    {"id": 4, "type": "stat", "title": "Retries", "gridPos": {"h": 5, "w": 6, "x": 18, "y": 0}, "targets": [{"expr": "jobplatform_jobs_processed_total{result=\"retry\"}", "refId": "A"}]},
+    {"id": 5, "type": "stat", "title": "Dead-letter jobs", "gridPos": {"h": 5, "w": 6, "x": 0, "y": 5}, "targets": [{"expr": "jobplatform_jobs_processed_total{result=\"dead\"}", "refId": "A"}]}
+  ]
+}

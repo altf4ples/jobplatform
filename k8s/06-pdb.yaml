@@ -1,0 +1,19 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: jobplatform-api
+  namespace: jobplatform
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: jobplatform-api }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: jobplatform-worker
+  namespace: jobplatform
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: jobplatform-worker }

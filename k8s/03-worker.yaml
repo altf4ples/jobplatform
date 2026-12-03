@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jobplatform-worker
+  namespace: jobplatform
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: jobplatform-worker }
+  template:
+    metadata:
+      labels: { app: jobplatform-worker }
+    spec:
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: worker
+          image: jobplatform:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/worker"]
+          ports:
+            - { name: metrics, containerPort: 9090 }
+          envFrom:
+            - configMapRef: { name: jobplatform-config }
+            - secretRef: { name: jobplatform-secrets }
+          readinessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "2", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jobplatform-worker
+  namespace: jobplatform
+  labels: { app: jobplatform-worker }
+spec:
+  selector: { app: jobplatform-worker }
+  ports:
+    - { name: metrics, port: 9090, targetPort: metrics }
+  type: ClusterIP
